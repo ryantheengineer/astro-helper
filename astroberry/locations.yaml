@@ -1,0 +1,16 @@
+# Observing site coordinates (decimal degrees)
+# Add or remove entries freely — these are loaded at startup.
+# Name keys become the labels shown in the dropdown.
+
+locations:
+  Home:
+    lat: 0.0000
+    lon: 0.0000
+
+  Dark Site North:
+    lat: 0.0000
+    lon: 0.0000
+
+  Dark Site South:
+    lat: 0.0000
+    lon: 0.0000
