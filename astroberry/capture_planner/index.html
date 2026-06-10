@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ekos Session Planner</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  /* Palette: deep space — near-black with cold blue-greys, warm amber accent, cool cyan highlight */
+  --bg:         #080c10;
+  --panel:      #0e1318;
+  --surface:    #141a21;
+  --raised:     #1c242e;
+  --rim:        #243040;
+  --text:       #cdd9e5;
+  --muted:      #6b7d90;
+  --faint:      #2d3d50;
+  --accent:     #e8a020;   /* amber — like a warm sodium lamp or finder scope reticle */
+  --accent-dim: #3a2800;
+  --cyan:       #4fc4cf;
+  --cyan-dim:   #0d2e32;
+  --green:      #3cba6f;
+  --red:        #e05c5c;
+  --radius:     6px;
+  --mono:       "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, monospace;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.55;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Top bar ── */
+.topbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--rim);
+  padding: 0 18px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+.logo { font-size: 18px; line-height: 1; }
+.topbar-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.topbar-sub { font-size: 11px; color: var(--muted); }
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+/* ── Three-column layout ── */
+.workspace {
+  display: grid;
+  grid-template-columns: 260px 1fr 340px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.col {
+  overflow-y: auto;
+  border-right: 1px solid var(--rim);
+}
+.col:last-child { border-right: none; }
+
+.col-inner { padding: 16px; }
+
+/* ── Section labels ── */
+.section-hd {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.section-hd::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--faint);
+}
+
+/* ── Target list ── */
+.target-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+
+.target-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+  position: relative;
+}
+.target-row:hover { background: var(--surface); border-color: var(--faint); }
+.target-row.active {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+}
+
+.target-pip {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+  transition: background 0.12s;
+}
+.target-row.active .target-pip { background: var(--accent); }
+.target-row.configured .target-pip { background: var(--green); }
+.target-row.active.configured .target-pip { background: var(--accent); }
+
+.target-info { flex: 1; min-width: 0; }
+.target-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.target-meta { font-size: 11px; color: var(--muted); }
+
+.target-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: var(--faint);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.target-badge.ready { background: #0d2a14; color: var(--green); }
+
+.reorder-handle {
+  cursor: ns-resize;
+  color: var(--faint);
+  font-size: 14px;
+  padding: 0 2px;
+  user-select: none;
+}
+.target-row:hover .reorder-handle { color: var(--muted); }
+
+/* ── Import area ── */
+.import-card {
+  background: var(--surface);
+  border: 1px dashed var(--rim);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-bottom: 14px;
+}
+textarea {
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 8px;
+  resize: vertical;
+  min-height: 80px;
+  outline: none;
+}
+textarea:focus { border-color: var(--cyan); }
+
+/* ── Center editor ── */
+.editor-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--faint);
+}
+.editor-name { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.editor-coords { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+.tab-row {
+  display: flex;
+  gap: 2px;
+  background: var(--panel);
+  border: 1px solid var(--rim);
+  border-radius: var(--radius);
+  padding: 3px;
+  margin-bottom: 16px;
+}
+.tab {
+  flex: 1;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+  font-family: inherit;
+  text-align: center;
+}
+.tab.active {
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* ── Form elements ── */
+.field { margin-bottom: 12px; }
+.field:last-child { margin-bottom: 0; }
+
+label {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+  font-weight: 500;
+}
+
+input[type="text"],
+input[type="number"],
+input[type="datetime-local"],
+input[type="time"],
+select {
+  width: 100%;
+  background: var(--panel);
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 12px;
+  padding: 7px 9px;
+  outline: none;
+  font-family: inherit;
+  transition: border-color 0.12s;
+  appearance: none;
+  -webkit-appearance: none;
+}
+input:focus, select:focus { border-color: var(--cyan); }
+
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+
+/* ── Toggle / checkbox row ── */
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--faint);
+}
+.toggle-row:last-child { border-bottom: none; }
+.toggle-label { font-size: 12px; color: var(--text); }
+.toggle-sub { font-size: 11px; color: var(--muted); }
+
+.toggle {
+  width: 36px; height: 20px;
+  background: var(--faint);
+  border-radius: 10px;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s;
+  border: none;
+  outline: none;
+}
+.toggle.on { background: var(--cyan); }
+.toggle::after {
+  content: '';
+  position: absolute;
+  width: 14px; height: 14px;
+  background: white;
+  border-radius: 50%;
+  top: 3px; left: 3px;
+  transition: transform 0.15s;
+}
+.toggle.on::after { transform: translateX(16px); }
+
+/* ── Capture job cards ── */
+.job-card {
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin-bottom: 8px;
+  position: relative;
+}
+.job-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.job-num {
+  width: 18px; height: 18px;
+  background: var(--raised);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.job-summary { flex: 1; font-size: 11px; color: var(--cyan); font-family: var(--mono); }
+.job-del {
+  background: none; border: none; color: var(--faint);
+  font-size: 16px; cursor: pointer; padding: 0 2px; line-height: 1;
+  transition: color 0.12s;
+}
+.job-del:hover { color: var(--red); }
+
+.mode-toggle {
+  display: flex;
+  background: var(--panel);
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  padding: 2px;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+.mode-btn {
+  flex: 1;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 3px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s, color 0.12s;
+}
+.mode-btn.active { background: var(--raised); color: var(--text); }
+
+/* ── Steps checkboxes ── */
+.steps-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.step-chip {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--rim);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  user-select: none;
+}
+.step-chip.on { background: var(--cyan-dim); color: var(--cyan); border-color: var(--cyan); }
+
+/* ── Buttons ── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 6px 14px;
+  font-size: 12px; font-weight: 500;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-family: inherit;
+  transition: opacity 0.12s;
+  white-space: nowrap;
+}
+.btn:active { opacity: 0.75; }
+.btn-primary  { background: var(--accent); color: #0a0800; border-color: var(--accent); }
+.btn-ghost    { background: transparent; color: var(--text); border-color: var(--rim); }
+.btn-cyan     { background: var(--cyan-dim); color: var(--cyan); border-color: var(--cyan); }
+.btn-full     { width: 100%; }
+.btn-sm       { padding: 4px 10px; font-size: 11px; }
+
+/* ── Right panel: session summary ── */
+.summary-target {
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.sum-order {
+  width: 20px; height: 20px;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 11px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.sum-name { font-size: 13px; font-weight: 600; }
+.sum-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.sum-constraint { font-size: 10px; color: var(--cyan); margin-top: 3px; font-family: var(--mono); }
+.sum-time { font-size: 11px; color: var(--accent); font-weight: 600; margin-top: 3px; }
+
+.stat-row {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.stat-box {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+  border-radius: var(--radius);
+  padding: 10px;
+  text-align: center;
+}
+.stat-val { font-size: 20px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.stat-key { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+/* ── XML preview ── */
+.xml-preview {
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.6;
+  background: var(--panel);
+  border: 1px solid var(--rim);
+  border-radius: var(--radius);
+  padding: 12px;
+  overflow: auto;
+  white-space: pre;
+  color: #7ec8d0;
+  max-height: 280px;
+}
+
+/* ── Toast ── */
+.toast {
+  position: fixed; bottom: 20px; right: 20px;
+  background: var(--raised);
+  border: 1px solid var(--rim);
+  border-radius: var(--radius);
+  padding: 9px 14px;
+  font-size: 12px;
+  opacity: 0; transform: translateY(6px);
+  transition: opacity 0.18s, transform 0.18s;
+  pointer-events: none; z-index: 200;
+}
+.toast.show { opacity: 1; transform: none; }
+.toast.ok  { border-color: var(--green); color: var(--green); }
+.toast.err { border-color: var(--red);   color: var(--red); }
+
+/* ── Empty state ── */
+.empty {
+  text-align: center; color: var(--muted);
+  padding: 32px 0; font-size: 12px;
+}
+.empty-icon { font-size: 26px; margin-bottom: 8px; opacity: 0.5; }
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 3px; }
+
+/* ── Plans dir config ── */
+.config-row {
+  display: flex; gap: 6px; align-items: center; margin-bottom: 14px;
+}
+.config-row input { flex: 1; font-family: var(--mono); font-size: 11px; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span class="logo">🔭</span>
+  <span class="topbar-title">Ekos Session Planner</span>
+  <span class="topbar-sub">Stellarium → .esl + .esq</span>
+  <div class="topbar-right">
+    <button class="btn btn-ghost btn-sm" onclick="previewESL()">Preview .esl</button>
+    <button class="btn btn-primary" onclick="exportSession()">⬇ Export session zip</button>
+  </div>
+</div>
+
+<div class="workspace">
+
+  <!-- ── Col 1: Target list ── -->
+  <div class="col">
+    <div class="col-inner">
+
+      <div class="section-hd">Import</div>
+      <div class="import-card">
+        <div class="field">
+          <label>Stellarium observing list JSON</label>
+          <textarea id="stellarium-json" placeholder='Paste the contents of your Stellarium .json export here…'></textarea>
+        </div>
+        <button class="btn btn-ghost btn-full" onclick="importJSON()">↑ Load targets</button>
+      </div>
+
+      <div class="section-hd">Targets <span id="target-count" style="color:var(--muted);font-size:10px;text-transform:none;letter-spacing:0"></span></div>
+      <div class="target-list" id="target-list">
+        <div class="empty">
+          <div class="empty-icon">🌌</div>
+          Import a list to begin
+        </div>
+      </div>
+
+      <div class="section-hd" style="margin-top:8px">Pi plans directory</div>
+      <div class="config-row">
+        <input type="text" id="plans-dir" value="~/plans" placeholder="~/plans">
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── Col 2: Target editor ── -->
+  <div class="col">
+    <div class="col-inner" id="editor-content">
+      <div class="empty" style="margin-top:80px">
+        <div class="empty-icon">📋</div>
+        Select a target to configure it
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Col 3: Session summary ── -->
+  <div class="col">
+    <div class="col-inner">
+
+      <div class="section-hd">Session overview</div>
+      <div class="stat-row">
+        <div class="stat-box">
+          <div class="stat-val" id="stat-targets">0</div>
+          <div class="stat-key">targets</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="stat-frames">0</div>
+          <div class="stat-key">total frames</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="stat-time">0 m</div>
+          <div class="stat-key">imaging time</div>
+        </div>
+      </div>
+
+      <div class="section-hd">Queue order</div>
+      <div id="session-summary">
+        <div class="empty">
+          <div class="empty-icon">🗓</div>
+          No targets configured yet
+        </div>
+      </div>
+
+      <div id="esl-preview-section" style="display:none; margin-top:16px">
+        <div class="section-hd">session.esl preview</div>
+        <div class="xml-preview" id="esl-preview-xml"></div>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ─────────────────────────────────────────────────────────────────
+// State
+// ─────────────────────────────────────────────────────────────────
+let targets = [];        // raw from Stellarium
+let configs = {};        // keyed by index: full config per target
+let activeIdx = null;
+let activeTab = 'scheduler';
+
+const FILTERS = ['No Filter', 'CLS-CCD', 'L-Pro', 'UV/IR Cut', 'IPTF'];
+const ALL_STEPS = ['Track', 'Focus', 'Align', 'Guide'];
+
+function defaultConfig(t) {
+  return {
+    name:             t.name,
+    ra_hours:         t.ra_hours,
+    dec_deg:          t.dec_deg,
+    // Scheduler
+    startup_type:     'ASAP',
+    startup_value:    '',
+    min_altitude:     30,
+    enforce_twilight: true,
+    enforce_horizon:  true,
+    completion_type:  'Sequence',
+    completion_value: '',
+    position_angle:   -181,
+    steps:            ['Track', 'Focus', 'Align', 'Guide'],
+    // Capture
+    capture_jobs:     [defaultJob()],
+  };
+}
+
+function defaultJob() {
+  return { exposure: 120, count: 30, filter: 'No Filter', mode: 'count', _totalMin: 60 };
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Import
+// ─────────────────────────────────────────────────────────────────
+async function importJSON() {
+  const text = document.getElementById('stellarium-json').value.trim();
+  if (!text) { toast('Paste a Stellarium JSON first', 'err'); return; }
+  const res  = await fetch('/parse_stellarium', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({json_text: text})
+  });
+  const data = await res.json();
+  if (!data.ok) { toast('Parse error: ' + data.error, 'err'); return; }
+
+  targets = data.targets;
+  // preserve existing configs for same-named targets
+  const fresh = {};
+  targets.forEach((t, i) => {
+    fresh[i] = configs[i] || defaultConfig(t);
+  });
+  configs = fresh;
+  activeIdx = null;
+
+  renderTargetList();
+  renderSummary();
+  document.getElementById('editor-content').innerHTML = `
+    <div class="empty" style="margin-top:80px">
+      <div class="empty-icon">📋</div>
+      Select a target to configure it
+    </div>`;
+  toast(`Loaded ${targets.length} target${targets.length !== 1 ? 's' : ''}`, 'ok');
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Target list
+// ─────────────────────────────────────────────────────────────────
+function renderTargetList() {
+  const el = document.getElementById('target-list');
+  document.getElementById('target-count').textContent = targets.length ? `(${targets.length})` : '';
+  if (!targets.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">🌌</div>Import a list to begin</div>';
+    return;
+  }
+  el.innerHTML = targets.map((t, i) => {
+    const cfg       = configs[i];
+    const isReady   = cfg && cfg.capture_jobs && cfg.capture_jobs.length > 0;
+    const isActive  = i === activeIdx;
+    return `
+    <div class="target-row ${isActive ? 'active' : ''} ${isReady ? 'configured' : ''}"
+         onclick="selectTarget(${i})">
+      <span class="reorder-handle">⠿</span>
+      <div class="target-pip"></div>
+      <div class="target-info">
+        <div class="target-name">${esc(t.name)}</div>
+        <div class="target-meta">${[t.type, t.magnitude ? 'Mag ' + t.magnitude : ''].filter(Boolean).join(' · ')}</div>
+      </div>
+      <span class="target-badge ${isReady ? 'ready' : ''}">${isReady ? '✓' : '—'}</span>
+    </div>`;
+  }).join('');
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Editor
+// ─────────────────────────────────────────────────────────────────
+function selectTarget(i) {
+  activeIdx = i;
+  activeTab = 'scheduler';
+  renderTargetList();
+  renderEditor();
+}
+
+function renderEditor() {
+  const t   = targets[activeIdx];
+  const cfg = configs[activeIdx];
+
+  document.getElementById('editor-content').innerHTML = `
+    <div class="editor-header">
+      <div>
+        <div class="editor-name">${esc(t.name)}</div>
+        <div class="editor-coords">${t.ra_raw} / ${t.dec_raw}</div>
+      </div>
+    </div>
+
+    <div class="tab-row">
+      <button class="tab ${activeTab==='scheduler'?'active':''}" onclick="switchTab('scheduler')">Scheduler</button>
+      <button class="tab ${activeTab==='capture'?'active':''}"   onclick="switchTab('capture')">Capture sequence</button>
+      <button class="tab ${activeTab==='preview'?'active':''}"   onclick="switchTab('preview')">Preview XML</button>
+    </div>
+
+    <div id="tab-body"></div>
+  `;
+  renderTabBody();
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  // update tab buttons without full re-render
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+  renderTabBody();
+}
+
+function renderTabBody() {
+  const cfg = configs[activeIdx];
+  const el  = document.getElementById('tab-body');
+  if (!el) return;
+
+  if (activeTab === 'scheduler') {
+    el.innerHTML = renderSchedulerTab(cfg);
+  } else if (activeTab === 'capture') {
+    el.innerHTML = renderCaptureTab(cfg);
+  } else {
+    el.innerHTML = `
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <button class="btn btn-ghost btn-sm" onclick="doPreviewESQ()">Preview .esq</button>
+        <button class="btn btn-ghost btn-sm" onclick="doPreviewESL()">Preview .esl</button>
+      </div>
+      <div class="xml-preview" id="preview-xml" style="min-height:200px">Click a preview button above.</div>
+    `;
+  }
+}
+
+// ── Scheduler tab ──
+function renderSchedulerTab(cfg) {
+  const stepsHTML = ALL_STEPS.map(s =>
+    `<span class="step-chip ${cfg.steps.includes(s) ? 'on' : ''}"
+           onclick="toggleStep(${activeIdx}, '${s}', this)">${s}</span>`
+  ).join('');
+
+  return `
+  <div class="section-hd">Startup</div>
+  <div class="field grid2">
+    <div>
+      <label>Start when</label>
+      <select id="s-startup-type" onchange="cfgSet(${activeIdx},'startup_type',this.value); toggleStartupTime()">
+        <option value="ASAP" ${cfg.startup_type==='ASAP'?'selected':''}>As soon as possible</option>
+        <option value="At"   ${cfg.startup_type==='At'  ?'selected':''}>At specific time</option>
+      </select>
+    </div>
+    <div id="startup-time-wrap" style="display:${cfg.startup_type==='At'?'block':'none'}">
+      <label>Start at (local time)</label>
+      <input type="datetime-local" id="s-startup-value"
+             value="${cfg.startup_value || ''}"
+             onchange="cfgSet(${activeIdx},'startup_value',this.value)">
+    </div>
+  </div>
+
+  <div class="section-hd" style="margin-top:14px">Constraints</div>
+  <div class="field grid2">
+    <div>
+      <label>Minimum altitude (°)</label>
+      <input type="number" min="0" max="90" step="1" value="${cfg.min_altitude}"
+             oninput="cfgSetNum(${activeIdx},'min_altitude',this.value)">
+    </div>
+    <div>
+      <label>Position angle (° or -181)</label>
+      <input type="number" min="-181" max="360" step="1" value="${cfg.position_angle}"
+             oninput="cfgSetNum(${activeIdx},'position_angle',this.value)">
+    </div>
+  </div>
+  <div class="toggle-row">
+    <div><div class="toggle-label">Enforce astronomical twilight</div>
+         <div class="toggle-sub">Stop imaging during daylight</div></div>
+    <button class="toggle ${cfg.enforce_twilight?'on':''}" id="tog-twilight"
+            onclick="cfgToggle(${activeIdx},'enforce_twilight',this)"></button>
+  </div>
+  <div class="toggle-row">
+    <div><div class="toggle-label">Enforce artificial horizon</div>
+         <div class="toggle-sub">Respect horizon obstruction mask</div></div>
+    <button class="toggle ${cfg.enforce_horizon?'on':''}" id="tog-horizon"
+            onclick="cfgToggle(${activeIdx},'enforce_horizon',this)"></button>
+  </div>
+
+  <div class="section-hd" style="margin-top:14px">Completion</div>
+  <div class="field grid2">
+    <div>
+      <label>Stop when</label>
+      <select id="s-completion-type" onchange="cfgSet(${activeIdx},'completion_type',this.value); toggleFinishTime()">
+        <option value="Sequence" ${cfg.completion_type==='Sequence'?'selected':''}>Sequence complete</option>
+        <option value="FinishAt" ${cfg.completion_type==='FinishAt'?'selected':''}>At specific time</option>
+        <option value="Loop"     ${cfg.completion_type==='Loop'    ?'selected':''}>Loop indefinitely</option>
+      </select>
+    </div>
+    <div id="finish-time-wrap" style="display:${cfg.completion_type==='FinishAt'?'block':'none'}">
+      <label>Finish at (HH:MM:SS)</label>
+      <input type="time" id="s-completion-value" step="1"
+             value="${cfg.completion_value || ''}"
+             onchange="cfgSet(${activeIdx},'completion_value',this.value)">
+    </div>
+  </div>
+
+  <div class="section-hd" style="margin-top:14px">Steps</div>
+  <div class="field">
+    <label>Modules to run before capture</label>
+    <div class="steps-row">${stepsHTML}</div>
+  </div>
+  `;
+}
+
+// ── Capture tab ──
+function renderCaptureTab(cfg) {
+  const jobsHTML = cfg.capture_jobs.map((j, ji) => renderJobCard(activeIdx, ji, j)).join('');
+  return `
+    ${jobsHTML}
+    <button class="btn btn-ghost btn-sm" style="margin-top:4px" onclick="addJob(${activeIdx})">+ Add job</button>
+  `;
+}
+
+function renderJobCard(ti, ji, j) {
+  const secs = j.count * j.exposure;
+  const mins = Math.round(secs / 60);
+  const timeStr = mins >= 60 ? (mins/60).toFixed(1)+'h' : mins+'m';
+  const filterOptions = FILTERS.map(f =>
+    `<option value="${f}" ${f===j.filter?'selected':''}>${f}</option>`
+  ).join('');
+  return `
+  <div class="job-card" id="jcard-${ti}-${ji}">
+    <div class="job-card-header">
+      <div class="job-num">${ji+1}</div>
+      <div class="job-summary" id="jsum-${ti}-${ji}">${j.count} × ${j.exposure}s · ${timeStr}</div>
+      <button class="job-del" onclick="removeJob(${ti},${ji})">×</button>
+    </div>
+    <div class="mode-toggle">
+      <button class="mode-btn ${j.mode==='count'?'active':''}" onclick="setJobMode(${ti},${ji},'count',this)">By count</button>
+      <button class="mode-btn ${j.mode==='time' ?'active':''}" onclick="setJobMode(${ti},${ji},'time',this)">By time</button>
+    </div>
+    <div class="grid3">
+      <div class="field">
+        <label>Exposure (s)</label>
+        <input type="number" min="1" step="1" value="${j.exposure}"
+               oninput="jobField(${ti},${ji},'exposure',this.value)">
+      </div>
+      ${j.mode==='count' ? `
+      <div class="field">
+        <label>Frame count</label>
+        <input type="number" min="1" step="1" value="${j.count}"
+               oninput="jobField(${ti},${ji},'count',this.value)">
+      </div>` : `
+      <div class="field">
+        <label>Total time (min)</label>
+        <input type="number" min="1" step="5" value="${j._totalMin || Math.round(j.count*j.exposure/60)}"
+               oninput="jobByTime(${ti},${ji},this.value)">
+      </div>`}
+      <div class="field">
+        <label>Filter</label>
+        <select onchange="jobField(${ti},${ji},'filter',this.value)">${filterOptions}</select>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Config mutation helpers
+// ─────────────────────────────────────────────────────────────────
+function cfgSet(i, key, val) {
+  configs[i][key] = val;
+  renderSummary();
+}
+function cfgSetNum(i, key, val) {
+  configs[i][key] = parseFloat(val) || 0;
+  renderSummary();
+}
+function cfgToggle(i, key, btn) {
+  configs[i][key] = !configs[i][key];
+  btn.classList.toggle('on', configs[i][key]);
+  renderSummary();
+}
+function toggleStep(i, step, el) {
+  const steps = configs[i].steps;
+  const idx   = steps.indexOf(step);
+  if (idx >= 0) steps.splice(idx, 1);
+  else          steps.push(step);
+  el.classList.toggle('on', configs[i].steps.includes(step));
+}
+function toggleStartupTime() {
+  const type = document.getElementById('s-startup-type').value;
+  document.getElementById('startup-time-wrap').style.display = type === 'At' ? 'block' : 'none';
+}
+function toggleFinishTime() {
+  const type = document.getElementById('s-completion-type').value;
+  document.getElementById('finish-time-wrap').style.display = type === 'FinishAt' ? 'block' : 'none';
+}
+
+// Job mutations
+function addJob(ti) {
+  configs[ti].capture_jobs.push(defaultJob());
+  if (activeIdx === ti) renderTabBody();
+  renderSummary();
+}
+function removeJob(ti, ji) {
+  if (configs[ti].capture_jobs.length === 1) { toast('At least one job required', 'err'); return; }
+  configs[ti].capture_jobs.splice(ji, 1);
+  if (activeIdx === ti) renderTabBody();
+  renderSummary();
+}
+function setJobMode(ti, ji, mode, btn) {
+  configs[ti].capture_jobs[ji].mode = mode;
+  btn.closest('.mode-toggle').querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (activeIdx === ti) renderTabBody();
+}
+function jobField(ti, ji, key, val) {
+  const j = configs[ti].capture_jobs[ji];
+  j[key] = key === 'filter' ? val : (parseFloat(val) || 0);
+  updateJobSummary(ti, ji);
+  renderSummary();
+}
+function jobByTime(ti, ji, mins) {
+  const j = configs[ti].capture_jobs[ji];
+  j._totalMin = parseFloat(mins) || 0;
+  j.count     = Math.max(1, Math.round(j._totalMin * 60 / (j.exposure || 1)));
+  updateJobSummary(ti, ji);
+  renderSummary();
+}
+function updateJobSummary(ti, ji) {
+  const j   = configs[ti].capture_jobs[ji];
+  const el  = document.getElementById(`jsum-${ti}-${ji}`);
+  if (!el) return;
+  const secs = j.count * j.exposure;
+  const mins = Math.round(secs / 60);
+  el.textContent = `${j.count} × ${j.exposure}s · ${mins >= 60 ? (mins/60).toFixed(1)+'h' : mins+'m'}`;
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Session summary (right panel)
+// ─────────────────────────────────────────────────────────────────
+function renderSummary() {
+  let totalFrames = 0, totalSecs = 0;
+  const configured = targets.filter((_, i) => configs[i]);
+
+  const rows = targets.map((t, i) => {
+    const cfg = configs[i];
+    if (!cfg) return '';
+    let frames = 0, secs = 0;
+    cfg.capture_jobs.forEach(j => { frames += j.count; secs += j.count * j.exposure; });
+    totalFrames += frames;
+    totalSecs   += secs;
+    const mins = Math.round(secs / 60);
+    const altStr = `≥${cfg.min_altitude}° alt`;
+    const startStr = cfg.startup_type === 'At' && cfg.startup_value
+      ? `start ${cfg.startup_value.split('T')[1] || cfg.startup_value}`
+      : 'ASAP';
+    const stopStr = cfg.completion_type === 'FinishAt' && cfg.completion_value
+      ? `stop ${cfg.completion_value}`
+      : cfg.completion_type === 'Loop' ? 'loop' : 'until done';
+    return `
+    <div class="summary-target">
+      <div class="sum-order">${i+1}</div>
+      <div style="flex:1;min-width:0">
+        <div class="sum-name">${esc(t.name)}</div>
+        <div class="sum-constraint">${altStr} · ${startStr} · ${stopStr}</div>
+        <div class="sum-time">${frames} frames · ${mins >= 60 ? (mins/60).toFixed(1)+'h' : mins+'m'}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('session-summary').innerHTML = rows ||
+    '<div class="empty"><div class="empty-icon">🗓</div>No targets configured yet</div>';
+
+  const totalMins = Math.round(totalSecs / 60);
+  document.getElementById('stat-targets').textContent = configured.length;
+  document.getElementById('stat-frames').textContent  = totalFrames;
+  document.getElementById('stat-time').textContent    = totalMins >= 60
+    ? (totalMins/60).toFixed(1)+'h' : totalMins+'m';
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Preview
+// ─────────────────────────────────────────────────────────────────
+async function doPreviewESQ() {
+  const cfg = configs[activeIdx];
+  if (!cfg) return;
+  const res  = await fetch('/preview_esq', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({target_name: cfg.name, jobs: cfg.capture_jobs})
+  });
+  const data = await res.json();
+  const el   = document.getElementById('preview-xml');
+  if (el) el.textContent = data.ok ? data.xml : 'Error: ' + data.error;
+}
+
+async function doPreviewESL() {
+  const payload = buildESLPayload();
+  if (!payload.jobs.length) { toast('Configure at least one target', 'err'); return; }
+  const res  = await fetch('/preview_esl', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  const el   = document.getElementById('preview-xml');
+  if (el) el.textContent = data.ok ? data.xml : 'Error: ' + data.error;
+}
+
+async function previewESL() {
+  const payload = buildESLPayload();
+  if (!payload.jobs.length) { toast('Configure at least one target', 'err'); return; }
+  const res  = await fetch('/preview_esl', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  const sec  = document.getElementById('esl-preview-section');
+  const xml  = document.getElementById('esl-preview-xml');
+  if (data.ok) {
+    xml.textContent = data.xml;
+    sec.style.display = '';
+  } else {
+    toast('Error: ' + data.error, 'err');
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Export
+// ─────────────────────────────────────────────────────────────────
+function buildESLPayload() {
+  const plansDir = document.getElementById('plans-dir').value.trim() || '~/plans';
+  const jobs = targets
+    .map((t, i) => {
+      const cfg = configs[i];
+      if (!cfg || !cfg.capture_jobs.length) return null;
+      return { ...cfg, esq_path: `${plansDir}/${safeName(t.name)}.esq` };
+    })
+    .filter(Boolean);
+  return { jobs, plans_dir: plansDir };
+}
+
+async function exportSession() {
+  const plansDir = document.getElementById('plans-dir').value.trim() || '~/plans';
+  const exportTargets = targets
+    .map((t, i) => {
+      const cfg = configs[i];
+      if (!cfg || !cfg.capture_jobs.length) return null;
+      return { ...cfg };
+    })
+    .filter(Boolean);
+
+  if (!exportTargets.length) { toast('No configured targets to export', 'err'); return; }
+
+  const res = await fetch('/export_session', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ targets: exportTargets, plans_dir: plansDir })
+  });
+  if (!res.ok) { toast('Export failed', 'err'); return; }
+
+  const blob = await res.blob();
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = 'ekos_session.zip';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast(`Exported ${exportTargets.length} target${exportTargets.length!==1?'s':''}`, 'ok');
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Utilities
+// ─────────────────────────────────────────────────────────────────
+function safeName(s) {
+  return s.replace(/[^\w\- ]/g, '_').trim();
+}
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+let _toastTimer;
+function toast(msg, type='ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className   = `toast show ${type}`;
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.className = 'toast', 3000);
+}
+</script>
+</body>
+</html>
